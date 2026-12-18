@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BlockTrace · Chain explorer</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f5f1;color:#162e2a;font:16px system-ui,sans-serif}
+main{max-width:1040px;margin:auto;padding:32px 5%}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{padding-bottom:22px;border-bottom:1px solid #cbd5ce;font-size:21px;font-weight:750;letter-spacing:-.7px}
+small,dt,.tag{font:600 12px monospace;letter-spacing:1px;text-transform:uppercase}
+small,dt{color:#526760}
+h1{font-size:clamp(34px,6vw,56px);letter-spacing:-.05em;margin:34px 0 8px}
+p{line-height:1.6;margin:8px 0 22px}
+section{background:#173a32;color:white;padding:22px;border-radius:16px;margin-bottom:24px}
+section small{color:#b9d8c8;display:block;margin-bottom:6px}
+strong{font-size:22px}
+#status{color:#a5f5bd}
+button{border:1px solid #bacac1;border-radius:8px;padding:10px 14px;background:white;color:inherit;cursor:pointer;font:600 14px system-ui}
+button:hover{background:#dceee4}
+article{position:relative;background:white;padding:20px;border:1px solid #d4ded7;border-radius:14px;margin:18px 0}
+article+article:before{content:"";position:absolute;top:-20px;left:34px;height:19px;border-left:2px solid #81a496}
+.tag{background:#d7f4e3;color:#136540;padding:6px 10px;border-radius:6px}
+.bad{background:#ffeadf;color:#9e3416}
+input{font:600 19px system-ui;width:100%;background:#f5f7f5;border:1px solid #d9e1db;padding:10px;border-radius:7px;color:inherit;margin-top:14px}
+dl{display:grid;grid-template-columns:110px 1fr;gap:10px;margin-bottom:0}
+dd{margin:0;font:14px monospace;overflow-wrap:anywhere}
+@media(max-width:600px){dl{display:block}dt{margin:12px 0 4px}section{gap:24px!important}}
+</style>
+<main>
+<header><span>◈ BlockTrace</span><small>Java / SHA-256</small></header>
+<h1>Chain explorer</h1>
+<p>Edit any event to test the chain. Changes stay in this tab. Reset to restore the mined data.</p>
+<section class="row">
+<div><small>Integrity</small><strong id="status" role="status">Checking…</strong></div>
+<div><small>Blocks</small><strong id="count"></strong></div>
+<div><small>Zero prefix</small><strong id="prefix"></strong></div>
+<div><small>Hash attempts</small><strong id="attempts"></strong></div>
+</section>
+<div class="row"><b>Block history</b><button id="reset">Reset events</button></div>
+<div id="history"></div>
+<p>Each block references the preceding stored hash. A changed event breaks its own hash check. Later blocks can still match their stored values, but the chain fails as a whole.</p>
+<template>
+<article>
+<div class="row"><small></small><span class="tag"></span></div>
+<input maxlength="256" spellcheck="false">
+<dl><dt>Previous</dt><dd></dd><dt>Stored</dt><dd></dd><dt>Computed</dt><dd></dd></dl>
+</article>
+</template>
+</main>
+<script>
+const blocks = /*CHAIN*/;
+const target = '0'.repeat(/*LEVEL*/);
+const get = id => document.getElementById(id);
+get('count').textContent = blocks.length;
+get('prefix').textContent = target;
+get('attempts').textContent = blocks.reduce((n,b)=>n+b.nonce+1,0).toLocaleString();
+const rows = blocks.map((b,i)=>{
+  const row = document.querySelector('template').content.firstElementChild.cloneNode(true);
+  row.querySelector('small').textContent = '#' + i + ' · nonce ' + b.nonce + ' · ' + new Date(b.timestamp).toISOString();
+  const input = row.querySelector('input');
+  input.value = b.data;
+  input.setAttribute('aria-label','Event for block '+i);
+  input.oninput = check;
+  const [previous,stored,computed] = row.querySelectorAll('dd');
+  previous.textContent = b.previousHash;
+  stored.textContent = b.hash;
+  get('history').append(row);
+  return {input,computed,tag:row.querySelector('.tag')};
+});
+async function verify(b,i,data) {
+  const bytes = new TextEncoder().encode([b.index,b.timestamp,b.previousHash,b.nonce,data].join('|'));
+  const digest = await crypto.subtle.digest('SHA-256',bytes);
+  const hash = Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
+  let error = '';
+  if (b.index!==i || b.previousHash!==(i?blocks[i-1].hash:'0')) error='Broken link';
+  else if (hash!==b.hash) error='Hash mismatch';
+  else if (!hash.startsWith(target)) error='Invalid proof';
+  return {hash,error};
+}
+let revision=0;
+async function check(){
+  const current=++revision;
+  const status=get('status');
+  try {
+    const results=await Promise.all(blocks.map((b,i)=>verify(b,i,rows[i].input.value)));
+    if(current!==revision)return;
+    results.forEach(({hash,error},i)=>{
+      rows[i].computed.textContent=hash;
+      rows[i].tag.textContent=error||'Verified';
+      rows[i].tag.className=error?'tag bad':'tag';
+    });
+    const first=results.findIndex(r=>r.error);
+    status.textContent=first<0?'Valid':'Invalid at #'+first;
+    status.style.color=first<0?'':'#ffbca4';
+  } catch {status.textContent='Verification unavailable'}
+}
+get('reset').onclick=()=>{rows.forEach((r,i)=>r.input.value=blocks[i].data);check()};
+check();
+</script>
+</html>
