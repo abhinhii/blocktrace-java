@@ -1,0 +1,17 @@
+name: Java checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: javac -encoding UTF-8 --release 17 -d out src/blocktrace/*.java test/blocktrace/*.java
+      - run: java -cp out blocktrace.BlockchainTest
+      - run: java -cp out blocktrace.Main
+      - run: node test/report.mjs
